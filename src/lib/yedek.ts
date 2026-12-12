@@ -1,6 +1,3 @@
-import * as DocumentPicker from 'expo-document-picker';
-import { File, Paths } from 'expo-file-system';
-import * as Sharing from 'expo-sharing';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { bildirimleriYenile } from './bildirim';
 import { bugununIsoTarihi } from './tarih';
@@ -13,6 +10,9 @@ export interface SecilenYedek {
   yedek: YedekVerisi;
 }
 
+const YENI_DERLEME_UYARISI =
+  'Yedekleme modülleri (dosya/paylaşım) telefonundaki mevcut APK içinde yok. Yeni bir APK derlemesi (preview veya development) alıp kurman gerekiyor.';
+
 /**
  * Tüm veritabanını JSON dosyasına yazar (ciftlik-takip-yedek-YYYY-MM-DD.json)
  * ve Android paylaşım menüsünü (WhatsApp, Drive, e-posta) açar.
@@ -20,20 +20,33 @@ export interface SecilenYedek {
 export async function yedegiDisaAktarVePaylas(
   db: SQLiteDatabase
 ): Promise<{ dosyaAdi: string; hayvanSayisi: number; tohumlamaSayisi: number }> {
+  let FileCtor: typeof import('expo-file-system').File;
+  let PathsObj: typeof import('expo-file-system').Paths;
+  let SharingMod: typeof import('expo-sharing');
+
+  try {
+    const fsMod = await import('expo-file-system');
+    FileCtor = fsMod.File;
+    PathsObj = fsMod.Paths;
+    SharingMod = await import('expo-sharing');
+  } catch {
+    throw new Error(YENI_DERLEME_UYARISI);
+  }
+
   const yedek = await tumVerileriDisaAktar(db);
   const dosyaAdi = `ciftlik-takip-yedek-${bugununIsoTarihi()}.json`;
   const jsonMetni = JSON.stringify(yedek, null, 2);
 
-  const dosya = new File(Paths.cache, dosyaAdi);
+  const dosya = new FileCtor(PathsObj.cache, dosyaAdi);
   dosya.create({ overwrite: true });
   dosya.write(jsonMetni);
 
-  const paylasilabilir = await Sharing.isAvailableAsync();
+  const paylasilabilir = await SharingMod.isAvailableAsync();
   if (!paylasilabilir) {
     throw new Error('Bu cihazda dosya paylaşım menüsü kullanılamıyor.');
   }
 
-  await Sharing.shareAsync(dosya.uri, {
+  await SharingMod.shareAsync(dosya.uri, {
     mimeType: 'application/json',
     dialogTitle: 'Çiftlik Takip Yedeğini Kaydet / Paylaş',
   });
@@ -50,7 +63,18 @@ export async function yedegiDisaAktarVePaylas(
  * Kullanıcı seçimden vazgeçerse null döndürür.
  */
 export async function yedekDosyasiSecVeDogrula(): Promise<SecilenYedek | null> {
-  const secim = await DocumentPicker.getDocumentAsync({
+  let DocumentPickerMod: typeof import('expo-document-picker');
+  let FileCtor: typeof import('expo-file-system').File;
+
+  try {
+    DocumentPickerMod = await import('expo-document-picker');
+    const fsMod = await import('expo-file-system');
+    FileCtor = fsMod.File;
+  } catch {
+    throw new Error(YENI_DERLEME_UYARISI);
+  }
+
+  const secim = await DocumentPickerMod.getDocumentAsync({
     type: ['application/json', 'text/plain', '*/*'],
     copyToCacheDirectory: true,
     multiple: false,
@@ -61,7 +85,7 @@ export async function yedekDosyasiSecVeDogrula(): Promise<SecilenYedek | null> {
   }
 
   const dosyaBilgisi = secim.assets[0];
-  const dosya = new File(dosyaBilgisi.uri);
+  const dosya = new FileCtor(dosyaBilgisi.uri);
   const metin = await dosya.text();
   const yedek = yedekJsonDogrula(metin);
 
