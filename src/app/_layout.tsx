@@ -1,13 +1,26 @@
 import { Stack } from 'expo-router';
-import { SQLiteProvider } from 'expo-sqlite';
+import { SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
-import React from 'react';
+import React, { useEffect } from 'react';
+import { bildirimleriYenile } from '@/lib/bildirim';
 import { RENKLER } from '@/lib/tema';
 import { VERITABANI_ADI, veritabaniniHazirla } from '@/lib/veritabani';
+
+/** Uygulama açıldığında planlı doğum bildirimlerini veritabanıyla eşler. */
+function BildirimBaslatici() {
+  const db = useSQLiteContext();
+
+  useEffect(() => {
+    bildirimleriYenile(db, { izinIste: true });
+  }, [db]);
+
+  return null;
+}
 
 export default function KokDuzen() {
   return (
     <SQLiteProvider databaseName={VERITABANI_ADI} onInit={veritabaniniHazirla}>
+      <BildirimBaslatici />
       <StatusBar style="light" />
       <Stack
         screenOptions={{

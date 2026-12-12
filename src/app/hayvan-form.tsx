@@ -15,6 +15,7 @@ import {
 import { AnneSeciciModal } from '@/components/AnneSeciciModal';
 import { KupeGiris } from '@/components/KupeGiris';
 import { TarihGiris } from '@/components/TarihGiris';
+import { bildirimleriYenile } from '@/lib/bildirim';
 import {
   kupeDogrula,
   kupeNoBirlestir,
@@ -170,6 +171,7 @@ export default function HayvanFormSayfasi() {
 
       if (duzenlemeModu && duzenlemeId !== undefined) {
         await hayvanGuncelle(db, duzenlemeId, veri);
+        await bildirimleriYenile(db, { izinIste: false });
       } else {
         await hayvanEkle(db, veri);
       }

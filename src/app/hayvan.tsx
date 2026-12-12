@@ -12,7 +12,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { DogumKaydetModal } from '@/components/DogumKaydetModal';
 import { TarihGiris } from '@/components/TarihGiris';
+import { bildirimleriYenile } from '@/lib/bildirim';
 import {
   bugununIsoTarihi,
   gelecekTarihMi,
@@ -54,6 +56,9 @@ export default function HayvanDetaySayfasi() {
   );
   const [boga, setBoga] = useState('');
   const [tohumlamaKaydediliyor, setTohumlamaKaydediliyor] = useState(false);
+
+  // Doğum kaydet penceresi
+  const [dogumModalAcik, setDogumModalAcik] = useState(false);
 
   const verileriYukle = useCallback(async () => {
     if (!hayvanId || Number.isNaN(hayvanId)) {
@@ -117,6 +122,7 @@ export default function HayvanDetaySayfasi() {
           onPress: async () => {
             try {
               await hayvanSil(db, hayvan.id);
+              await bildirimleriYenile(db, { izinIste: false });
               router.back();
             } catch (hata) {
               const mesaj =
@@ -149,6 +155,7 @@ export default function HayvanDetaySayfasi() {
     setTohumlamaKaydediliyor(true);
     try {
       await tohumlamaEkle(db, hayvan.id, tarihIso, boga.trim() || null);
+      await bildirimleriYenile(db, { izinIste: true });
       setBoga('');
       setTohumlamaTarihi(isoToGosterim(bugununIsoTarihi()));
       await verileriYukle();
@@ -164,6 +171,7 @@ export default function HayvanDetaySayfasi() {
   async function sonucDegistir(tohumlamaId: number, yeniSonuc: TohumlamaSonucu) {
     try {
       await tohumlamaSonucuGuncelle(db, tohumlamaId, yeniSonuc);
+      await bildirimleriYenile(db, { izinIste: false });
       await verileriYukle();
     } catch (hata) {
       const mesaj =
@@ -184,6 +192,7 @@ export default function HayvanDetaySayfasi() {
           onPress: async () => {
             try {
               await tohumlamaSil(db, kayit.id);
+              await bildirimleriYenile(db, { izinIste: false });
               await verileriYukle();
             } catch (hata) {
               const mesaj =
@@ -387,7 +396,30 @@ export default function HayvanDetaySayfasi() {
                 <Text style={stiller.dogumVurguAlt}>
                   Son tohumlama: {isoToGosterim(sonTohumlama.tarih)} ({sonTohumlama.sonuc})
                 </Text>
+
+                <Pressable
+                  style={({ pressed }) => [
+                    stiller.dogumKaydetDugme,
+                    pressed && stiller.basili,
+                  ]}
+                  onPress={() => setDogumModalAcik(true)}
+                >
+                  <Text style={stiller.dogumKaydetYazi}>🐄 Doğum Kaydet</Text>
+                </Pressable>
               </View>
+            )}
+
+            {/* Bekleyen tohumlama yoksa bile doğum kaydedebilmek için düğme */}
+            {!dogumBekleniyor && hayvan.durum === 'Aktif' && (
+              <Pressable
+                style={({ pressed }) => [
+                  stiller.ikincilDogumDugme,
+                  pressed && stiller.basili,
+                ]}
+                onPress={() => setDogumModalAcik(true)}
+              >
+                <Text style={stiller.ikincilDogumYazi}>🐄 Doğum Kaydet (Buzağı Ekle)</Text>
+              </Pressable>
             )}
 
             {/* Yeni Tohumlama Ekle */}
@@ -513,6 +545,17 @@ export default function HayvanDetaySayfasi() {
           </View>
         )}
       </ScrollView>
+
+      {/* Doğum Kaydet Modal */}
+      {disiMi && (
+        <DogumKaydetModal
+          gorunur={dogumModalAcik}
+          anne={hayvan}
+          tohumlamaId={dogumBekleniyor && sonTohumlama ? sonTohumlama.id : null}
+          onKaydedildi={verileriYukle}
+          onKapat={() => setDogumModalAcik(false)}
+        />
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -678,7 +721,7 @@ const stiller = StyleSheet.create({
     borderColor: RENKLER.uyariTuruncu,
     borderRadius: BOYUTLAR.koseYuvarlaklik,
     padding: 16,
-    gap: 4,
+    gap: 6,
   },
   dogumVurguBaslik: {
     fontSize: 20,
@@ -693,7 +736,34 @@ const stiller = StyleSheet.create({
   dogumVurguAlt: {
     fontSize: 15,
     color: RENKLER.ikincilYazi,
-    marginTop: 2,
+  },
+  dogumKaydetDugme: {
+    marginTop: 8,
+    minHeight: BOYUTLAR.dokunmaAlani + 4,
+    borderRadius: BOYUTLAR.koseYuvarlaklik,
+    backgroundColor: RENKLER.anaYesil,
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 2,
+  },
+  dogumKaydetYazi: {
+    color: RENKLER.beyaz,
+    fontSize: 19,
+    fontWeight: '800',
+  },
+  ikincilDogumDugme: {
+    minHeight: BOYUTLAR.dokunmaAlani,
+    borderRadius: BOYUTLAR.koseYuvarlaklik,
+    borderWidth: 2,
+    borderColor: RENKLER.anaYesil,
+    backgroundColor: RENKLER.beyaz,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  ikincilDogumYazi: {
+    color: RENKLER.anaYesil,
+    fontSize: 18,
+    fontWeight: '800',
   },
   alanEtiket: {
     fontSize: 16,

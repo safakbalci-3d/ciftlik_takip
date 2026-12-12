@@ -6,6 +6,7 @@ import {
   tahminiDogumTarihiHesapla,
 } from './tarih';
 import type {
+  Cinsiyet,
   Hayvan,
   HayvanFormVerisi,
   HayvanListesiOgesi,
@@ -16,6 +17,16 @@ import type {
 
 export const VERITABANI_ADI = 'ciftlik_takip.db';
 export const GUNCEL_SEMA_SURUMU = 2;
+
+export interface DogumKayitVerisi {
+  anneId: number;
+  tohumlamaId: number | null;
+  buzagiKupeNo: string;
+  buzagiIsim: string | null;
+  buzagiCinsiyet: Cinsiyet;
+  dogumTarihiIso: string;
+  irk: string | null;
+}
 
 /**
  * Veritabanını açılışta hazırlar ve PRAGMA user_version ile
@@ -256,6 +267,45 @@ export async function tohumlamaSil(
   await db.runAsync('DELETE FROM tohumlamalar WHERE id = ?', tohumlamaId);
 }
 
+/**
+ * Doğum kaydı: buzağıyı yeni hayvan olarak anneye bağlayarak ekler
+ * ve ilgili tohumlamanın sonucunu tek bir işlem içinde 'Doğurdu' yapar.
+ */
+export async function dogumKaydet(
+  db: SQLiteDatabase,
+  veri: DogumKayitVerisi
+): Promise<number> {
+  const mevcut = await kupeIleHayvanGetir(db, veri.buzagiKupeNo);
+  if (mevcut) {
+    throw new Error(`Bu küpe numarası (${veri.buzagiKupeNo}) zaten kayıtlı.`);
+  }
+
+  let buzagiId = 0;
+
+  await db.withTransactionAsync(async () => {
+    const sonuc = await db.runAsync(
+      `INSERT INTO hayvanlar (kupe_no, isim, cinsiyet, dogum_tarihi, anne_id, irk, durum, not_metni)
+       VALUES (?, ?, ?, ?, ?, ?, 'Aktif', NULL)`,
+      veri.buzagiKupeNo,
+      veri.buzagiIsim,
+      veri.buzagiCinsiyet,
+      veri.dogumTarihiIso,
+      veri.anneId,
+      veri.irk
+    );
+    buzagiId = sonuc.lastInsertRowId;
+
+    if (veri.tohumlamaId !== null) {
+      await db.runAsync(
+        `UPDATE tohumlamalar SET sonuc = 'Doğurdu' WHERE id = ?`,
+        veri.tohumlamaId
+      );
+    }
+  });
+
+  return buzagiId;
+}
+
 interface SonTohumlamaSatiri {
   hayvan_id: number;
   kupe_no: string;
@@ -265,11 +315,10 @@ interface SonTohumlamaSatiri {
 }
 
 /**
- * Her aktif dişi hayvanın EN SON tohumlamasını okur.
- * Sonucu Bekliyor veya Gebe olup tahmini doğuma 30 gün veya daha az kalanları
- * (gecikenler dahil) en yakın doğum üstte olacak biçimde döndürür.
+ * En son tohumlaması Bekliyor veya Gebe olan tüm aktif dişileri getirir.
+ * Bildirim planlama tüm bekleyen doğumları kullanır; ana sayfa <= 30 gün olanları filtreler.
  */
-export async function yaklasanDogumlariGetir(
+export async function bekleyenDogumlariGetir(
   db: SQLiteDatabase,
   bugunIso: string = bugununIsoTarihi()
 ): Promise<YaklasanDogum[]> {
@@ -293,7 +342,7 @@ export async function yaklasanDogumlariGetir(
       AND t.sonuc IN ('Bekliyor', 'Gebe')
   `);
 
-  const yaklasanlar: YaklasanDogum[] = [];
+  const bekleyenler: YaklasanDogum[] = [];
 
   for (const satir of satirlar) {
     const tahminiDogum = tahminiDogumTarihiHesapla(satir.tarih);
@@ -302,20 +351,29 @@ export async function yaklasanDogumlariGetir(
     const kalanGun = gunFarkiHesapla(tahminiDogum, bugunIso);
     if (kalanGun === null) continue;
 
-    if (kalanGun <= YAKLASAN_DOGUM_GUN_SINIRI) {
-      yaklasanlar.push({
-        hayvanId: satir.hayvan_id,
-        kupeNo: satir.kupe_no,
-        isim: satir.isim,
-        tohumlamaTarihi: satir.tarih,
-        tahminiDogumTarihi: tahminiDogum,
-        kalanGun,
-        sonuc: satir.sonuc,
-      });
-    }
+    bekleyenler.push({
+      hayvanId: satir.hayvan_id,
+      kupeNo: satir.kupe_no,
+      isim: satir.isim,
+      tohumlamaTarihi: satir.tarih,
+      tahminiDogumTarihi: tahminiDogum,
+      kalanGun,
+      sonuc: satir.sonuc,
+    });
   }
 
   // En yakın (veya en çok geciken) doğum en üstte
-  yaklasanlar.sort((a, b) => a.kalanGun - b.kalanGun);
-  return yaklasanlar;
+  bekleyenler.sort((a, b) => a.kalanGun - b.kalanGun);
+  return bekleyenler;
+}
+
+/**
+ * Ana sayfa için tahmini doğuma 30 gün veya daha az kalanları (gecikenler dahil) döndürür.
+ */
+export async function yaklasanDogumlariGetir(
+  db: SQLiteDatabase,
+  bugunIso: string = bugununIsoTarihi()
+): Promise<YaklasanDogum[]> {
+  const bekleyenler = await bekleyenDogumlariGetir(db, bugunIso);
+  return bekleyenler.filter((dogum) => dogum.kalanGun <= YAKLASAN_DOGUM_GUN_SINIRI);
 }

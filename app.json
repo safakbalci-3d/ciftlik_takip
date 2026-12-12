@@ -21,6 +21,13 @@
     "plugins": [
       "expo-router",
       "expo-sqlite",
+      "expo-dev-client",
+      [
+        "expo-notifications",
+        {
+          "color": "#2e7d32"
+        }
+      ],
       [
         "expo-splash-screen",
         {
