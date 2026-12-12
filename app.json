@@ -10,6 +10,12 @@
     "android": {
       "package": "com.safakbalci.ciftliktakip",
       "versionCode": 1,
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.SCHEDULE_EXACT_ALARM",
+        "android.permission.USE_EXACT_ALARM"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#2e7d32",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -39,6 +45,17 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "8842a7ee-85c6-4010-9ff3-0a6947497630"
+      }
+    },
+    "owner": "safakbalci"
   }
 }

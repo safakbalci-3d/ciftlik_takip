@@ -34,9 +34,11 @@ async function kanalVeIzinHazirla(izinIste: boolean): Promise<boolean> {
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(DOGUM_KANAL_ID, {
       name: 'Doğum Hatırlatmaları',
-      importance: Notifications.AndroidImportance.HIGH,
+      importance: Notifications.AndroidImportance.MAX,
+      enableVibrate: true,
       vibrationPattern: [0, 250, 250, 250],
       lightColor: '#2e7d32',
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
     });
   }
 
@@ -132,6 +134,8 @@ export async function bildirimleriYenile(
           content: {
             title: baslik,
             body: metin,
+            sound: true,
+            priority: Notifications.AndroidNotificationPriority.MAX,
             data: { hayvanId: dogum.hayvanId },
           },
           trigger: {
@@ -153,7 +157,10 @@ export async function bildirimleriYenile(
   }
 }
 
-/** 10 saniye sonra çalacak bir deneme bildirimi planlar. */
+/**
+ * 10 saniye sonra çalacak bir deneme bildirimi planlar.
+ * Gerçek doğum bildirimleriyle aynı DATE tetikleyicisini kullanır.
+ */
 export async function testBildirimiGonder(): Promise<void> {
   const izinVar = await kanalVeIzinHazirla(true);
   if (!izinVar) {
@@ -162,15 +169,18 @@ export async function testBildirimiGonder(): Promise<void> {
     );
   }
 
+  const onSaniyeSonra = new Date(Date.now() + 10_000);
+
   await Notifications.scheduleNotificationAsync({
     content: {
       title: '🐄 Doğum yaklaşıyor (Test)',
       body: 'Çiftlik Takip bildirimleri çalışıyor! Gerçek hatırlatmalar bu şekilde gelecek.',
+      sound: true,
+      priority: Notifications.AndroidNotificationPriority.MAX,
     },
     trigger: {
-      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-      seconds: 10,
-      repeats: false,
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: onSaniyeSonra,
       channelId: Platform.OS === 'android' ? DOGUM_KANAL_ID : undefined,
     },
   });
