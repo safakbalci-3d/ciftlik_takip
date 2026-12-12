@@ -1,56 +1,37 @@
-# Welcome to your Expo app 👋
+# Çiftlik Takip
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Büyükbaş hayvanların kulak küpesi, soy bağı, tohumlama ve doğum takibi için **internetsiz çalışan Android uygulaması**.
 
-## Get started
+## Özellikler
 
-1. Install dependencies
+- **Küpe Numarası ile Kayıt:** `TR` öneki sabit, sayısal klavye ve benzersizlik kontrolü (`src/lib/kupe.ts` içinde 6–12 rakam kuralı kolayca düzenlenebilir).
+- **Anne – Buzağı Soy Bağlantısı:** Dişi hayvanlar arasından anne seçimi; anne detayında buzağı listesi, buzağı detayında anne bağlantısı. Anne silinirse buzağılar silinmez.
+- **Tohumlama ve Doğum Takibi:** Tohumlama + 280 gün hesabıyla tahmini doğum tarihi, kalan/geciken gün bilgisi ve ana sayfada **Yaklaşan Doğumlar (≤ 30 gün)** listesi.
+- **Tek Dokunuşla Doğum Kaydı:** Buzağıyı anneye bağlayarak ekler, tohumlamayı `Doğurdu` yapar ve bekleyen bildirimleri günceller.
+- **Yerel Bildirimler:** İnternet ve sunucu olmadan telefon üzerinden doğum hatırlatmaları (varsayılan: 15, 7, 1 gün kala ve doğum günü, saat 08:00). Ayarlardan saat, gün ve isteğe bağlı ek hatırlatmalar (21. gün kızgınlık, 40. gün gebelik muayenesi, 60 gün kala kuruya çıkarma) düzenlenebilir.
+- **JSON Yedekleme ve Geri Yükleme:** Tüm veriler `ciftlik-takip-yedek-YYYY-MM-DD.json` dosyası olarak WhatsApp, Drive veya e-posta ile paylaşılabilir ve başka bir telefonda geri yüklenebilir.
 
-   ```bash
-   npm install
-   ```
+## Geliştirme ve Test
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```powershell
+npm install
+npm test              # Tarih ve yedek doğrulama birim testleri
+npx tsc --noEmit      # TypeScript tip kontrolü
+npx expo start --dev-client
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+> **Not:** Windows PowerShell'de `npx` script izni hatası verirse `npx.cmd` kullanabilir veya bir defalık `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` çalıştırabilirsiniz.
 
-### Other setup steps
+## Preview APK Derleme ve Telefona Kurulum
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+Bilgisayara bağlı olmadan çalışan kurulum dosyası (APK) üretmek için:
 
-## Learn more
+```powershell
+npx eas-cli@latest build --profile preview --platform android
+```
 
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+1. Derleme bittiğinde Expo panelinden oluşan `.apk` dosyasını Android telefona indirip kurun. *(Android "bilinmeyen kaynak" veya Play Protect uyarısı verirse kendi uygulamanız olduğu için "Yine de yükle" seçin.)*
+2. Uygulamayı açtığınızda bildirim iznini onaylayın.
+3. Xiaomi, Huawei veya Samsung cihazlarda arka plan bildirimlerinin gecikmemesi için: **Telefon Ayarları → Uygulamalar → Çiftlik Takip → Pil → Kısıtlama yok**.
+4. **Önemli:** Yeni bir APK derlemesinden önce `app.json` içindeki `version` ve `android.versionCode` değerlerini artırın. `android.package` (`com.safakbalci.ciftliktakip`) değerini değiştirmeyin.
+5. **Geliştirici test bildirimi:** Ayarlar sayfasındaki **Uygulama Sürümü** kartına art arda **5 kez** dokunarak 10 saniye sonrası için gizli test bildirimi düğmesini açabilirsiniz.

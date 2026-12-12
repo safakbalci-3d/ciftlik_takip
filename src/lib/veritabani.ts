@@ -6,6 +6,7 @@ import {
   tahminiDogumTarihiHesapla,
 } from './tarih';
 import type {
+  BildirimAyarlari,
   Cinsiyet,
   Hayvan,
   HayvanFormVerisi,
@@ -13,10 +14,18 @@ import type {
   Tohumlama,
   TohumlamaSonucu,
   YaklasanDogum,
+  YedekVerisi,
 } from './tipler';
+import {
+  GUNCEL_YEDEK_SURUMU,
+  VARSAYILAN_AYARLAR,
+  ayarlariTemizle,
+} from './yedek-dogrulama';
 
 export const VERITABANI_ADI = 'ciftlik_takip.db';
-export const GUNCEL_SEMA_SURUMU = 2;
+export const GUNCEL_SEMA_SURUMU = 3;
+
+const BILDIRIM_AYAR_ANAHTARI = 'bildirim_ayarlari';
 
 export interface DogumKayitVerisi {
   anneId: number;
@@ -71,6 +80,18 @@ export async function veritabaniniHazirla(db: SQLiteDatabase): Promise<void> {
       CREATE INDEX IF NOT EXISTS idx_tohumlamalar_hayvan_tarih
         ON tohumlamalar(hayvan_id, tarih DESC, id DESC);
       PRAGMA user_version = 2;
+    `);
+    surum = 2;
+  }
+
+  // Sürüm 3: ayarlar tablosu (mevcut kayıtlara dokunmaz)
+  if (surum < 3) {
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS ayarlar (
+        anahtar TEXT PRIMARY KEY NOT NULL,
+        deger TEXT NOT NULL
+      );
+      PRAGMA user_version = 3;
     `);
   }
 }
@@ -316,7 +337,6 @@ interface SonTohumlamaSatiri {
 
 /**
  * En son tohumlaması Bekliyor veya Gebe olan tüm aktif dişileri getirir.
- * Bildirim planlama tüm bekleyen doğumları kullanır; ana sayfa <= 30 gün olanları filtreler.
  */
 export async function bekleyenDogumlariGetir(
   db: SQLiteDatabase,
@@ -362,18 +382,124 @@ export async function bekleyenDogumlariGetir(
     });
   }
 
-  // En yakın (veya en çok geciken) doğum en üstte
   bekleyenler.sort((a, b) => a.kalanGun - b.kalanGun);
   return bekleyenler;
 }
 
-/**
- * Ana sayfa için tahmini doğuma 30 gün veya daha az kalanları (gecikenler dahil) döndürür.
- */
+/** Ana sayfa için tahmini doğuma 30 gün veya daha az kalanları (gecikenler dahil) döndürür. */
 export async function yaklasanDogumlariGetir(
   db: SQLiteDatabase,
   bugunIso: string = bugununIsoTarihi()
 ): Promise<YaklasanDogum[]> {
   const bekleyenler = await bekleyenDogumlariGetir(db, bugunIso);
   return bekleyenler.filter((dogum) => dogum.kalanGun <= YAKLASAN_DOGUM_GUN_SINIRI);
+}
+
+/** Kayıtlı bildirim ayarlarını okur; yoksa varsayılanları döndürür. */
+export async function bildirimAyarlariniGetir(
+  db: SQLiteDatabase
+): Promise<BildirimAyarlari> {
+  const satir = await db.getFirstAsync<{ deger: string }>(
+    'SELECT deger FROM ayarlar WHERE anahtar = ?',
+    BILDIRIM_AYAR_ANAHTARI
+  );
+  if (!satir) return { ...VARSAYILAN_AYARLAR };
+
+  try {
+    return ayarlariTemizle(JSON.parse(satir.deger));
+  } catch {
+    return { ...VARSAYILAN_AYARLAR };
+  }
+}
+
+/** Bildirim ayarlarını veritabanına kaydeder. */
+export async function bildirimAyarlariniKaydet(
+  db: SQLiteDatabase,
+  ayarlar: BildirimAyarlari
+): Promise<void> {
+  const temiz = ayarlariTemizle(ayarlar);
+  await db.runAsync(
+    `INSERT INTO ayarlar (anahtar, deger) VALUES (?, ?)
+     ON CONFLICT(anahtar) DO UPDATE SET deger = excluded.deger`,
+    BILDIRIM_AYAR_ANAHTARI,
+    JSON.stringify(temiz)
+  );
+}
+
+/** Tüm tabloları tek bir JSON yedek nesnesi olarak dışa aktarır. */
+export async function tumVerileriDisaAktar(db: SQLiteDatabase): Promise<YedekVerisi> {
+  const [hayvanlar, tohumlamalar, ayarlar] = await Promise.all([
+    db.getAllAsync<Hayvan>('SELECT * FROM hayvanlar ORDER BY id ASC'),
+    db.getAllAsync<Tohumlama>('SELECT * FROM tohumlamalar ORDER BY id ASC'),
+    bildirimAyarlariniGetir(db),
+  ]);
+
+  return {
+    uygulama: 'ciftlik_takip',
+    yedekSurumu: GUNCEL_YEDEK_SURUMU,
+    olusturulmaTarihi: new Date().toISOString(),
+    hayvanlar,
+    tohumlamalar,
+    ayarlar,
+  };
+}
+
+/**
+ * Doğrulanmış yedek verisini tek bir transaction içinde geri yükler.
+ * Herhangi bir hata oluşursa tüm değişiklikler geri alınır, mevcut veri korunur.
+ */
+export async function yedegiIceAktar(
+  db: SQLiteDatabase,
+  yedek: YedekVerisi
+): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM tohumlamalar');
+    await db.runAsync('UPDATE hayvanlar SET anne_id = NULL');
+    await db.runAsync('DELETE FROM hayvanlar');
+
+    // Önce tüm hayvanları anne_id boş olarak ekle (sıra bağımlılığını önler)
+    for (const h of yedek.hayvanlar) {
+      await db.runAsync(
+        `INSERT INTO hayvanlar (id, kupe_no, isim, cinsiyet, dogum_tarihi, anne_id, irk, durum, not_metni)
+         VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+        h.id,
+        h.kupe_no,
+        h.isim,
+        h.cinsiyet,
+        h.dogum_tarihi,
+        h.irk,
+        h.durum,
+        h.not_metni
+      );
+    }
+
+    // Sonra anne bağlantılarını kur
+    for (const h of yedek.hayvanlar) {
+      if (h.anne_id !== null) {
+        await db.runAsync(
+          'UPDATE hayvanlar SET anne_id = ? WHERE id = ?',
+          h.anne_id,
+          h.id
+        );
+      }
+    }
+
+    // Tohumlamaları geri yükle
+    for (const t of yedek.tohumlamalar) {
+      await db.runAsync(
+        `INSERT INTO tohumlamalar (id, hayvan_id, tarih, boga, sonuc)
+         VALUES (?, ?, ?, ?, ?)`,
+        t.id,
+        t.hayvan_id,
+        t.tarih,
+        t.boga,
+        t.sonuc
+      );
+    }
+
+    // Yedekte ayarlar varsa geri yükle
+    if (yedek.ayarlar) {
+      await bildirimAyarlariniKaydet(db, yedek.ayarlar);
+    }
+  });
 }

@@ -51,3 +51,19 @@ export interface YaklasanDogum {
   kalanGun: number;
   sonuc: TohumlamaSonucu;
 }
+
+export interface BildirimAyarlari {
+  saat: number; // 0-23 (varsayılan: 8)
+  dakika: number; // 0-59 (varsayılan: 0)
+  gunler: number[]; // Doğumdan kaç gün önce (varsayılan: [15, 7, 1])
+  ekHatirlatmalar: boolean; // 21. gün kızgınlık, 40. gün muayene, -60. gün kuruya çıkarma
+}
+
+export interface YedekVerisi {
+  uygulama: 'ciftlik_takip';
+  yedekSurumu: number;
+  olusturulmaTarihi: string;
+  hayvanlar: Hayvan[];
+  tohumlamalar: Tohumlama[];
+  ayarlar?: BildirimAyarlari;
+}

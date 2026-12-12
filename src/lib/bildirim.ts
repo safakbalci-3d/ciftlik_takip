@@ -2,12 +2,9 @@ import * as Notifications from 'expo-notifications';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { Platform } from 'react-native';
 import { isoTarihAyristir, isoToGosterim } from './tarih';
-import { bekleyenDogumlariGetir } from './veritabani';
+import { bekleyenDogumlariGetir, bildirimAyarlariniGetir } from './veritabani';
 
 export const DOGUM_KANAL_ID = 'dogum';
-export const VARSAYILAN_BILDIRIM_GUNLERI = [15, 7, 1];
-export const VARSAYILAN_BILDIRIM_SAATI = 8;
-export const VARSAYILAN_BILDIRIM_DAKIKASI = 0;
 
 // Uygulama açıkken gelen bildirimlerin görünme davranışını açıkça tanımla
 Notifications.setNotificationHandler({
@@ -55,20 +52,20 @@ async function kanalVeIzinHazirla(izinIste: boolean): Promise<boolean> {
   return istek.status === 'granted';
 }
 
-/** Tahmini doğum tarihinden belirli gün önce, verilen saatte yerel Date oluşturur. */
-function bildirimZamaniOlustur(
-  tahminiDogumIso: string,
-  kacGunOnce: number,
+/** Verilen ISO tarihten gün farkı ekleyip/çıkarıp yerel saatte Date oluşturur. */
+function yerelBildirimZamani(
+  isoTarih: string,
+  gunFarki: number,
   saat: number,
   dakika: number
 ): Date | null {
-  const dogumTarihi = isoTarihAyristir(tahminiDogumIso);
-  if (!dogumTarihi) return null;
+  const temelTarih = isoTarihAyristir(isoTarih);
+  if (!temelTarih) return null;
 
   return new Date(
-    dogumTarihi.getFullYear(),
-    dogumTarihi.getMonth(),
-    dogumTarihi.getDate() - kacGunOnce,
+    temelTarih.getFullYear(),
+    temelTarih.getMonth(),
+    temelTarih.getDate() + gunFarki,
     saat,
     dakika,
     0,
@@ -76,19 +73,45 @@ function bildirimZamaniOlustur(
   );
 }
 
+async function tarihliBildirimPlanla(
+  hedefTarih: Date | null,
+  simdiMs: number,
+  baslik: string,
+  metin: string,
+  hayvanId: number
+): Promise<boolean> {
+  if (!hedefTarih || hedefTarih.getTime() <= simdiMs) {
+    return false;
+  }
+
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: baslik,
+      body: metin,
+      sound: true,
+      priority: Notifications.AndroidNotificationPriority.MAX,
+      data: { hayvanId },
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: hedefTarih,
+      channelId: Platform.OS === 'android' ? DOGUM_KANAL_ID : undefined,
+    },
+  });
+
+  return true;
+}
+
 /**
- * Tüm yerel doğum bildirimlerini veritabanıyla senkronize eder.
- * Önce mevcut planlı bildirimleri temizler, sonra bekleyen her doğum için
- * 15, 7, 1 ve 0 gün kala saat 08:00'e bildirim planlar (geçmiş zamanları atlar).
+ * Tüm yerel bildirimleri veritabanı ve kayıtlı ayarlarla senkronize eder.
+ * Önce planlı bildirimleri temizler, sonra bekleyen doğumlar için:
+ * - Ayarlanan günler + doğum günü (0. gün)
+ * - İsteğe bağlı ek hatırlatmalar (21. gün kızgınlık, 40. gün gebelik muayenesi, 60 gün kala kuruya çıkarma)
+ * için yerel DATE bildirimleri planlar (geçmiş zamanları atlar).
  */
 export async function bildirimleriYenile(
   db: SQLiteDatabase,
-  secenekler?: {
-    izinIste?: boolean;
-    gunler?: number[];
-    saat?: number;
-    dakika?: number;
-  }
+  secenekler?: { izinIste?: boolean }
 ): Promise<BildirimYenilemeSonucu> {
   try {
     const izinVar = await kanalVeIzinHazirla(secenekler?.izinIste ?? true);
@@ -98,13 +121,12 @@ export async function bildirimleriYenile(
 
     await Notifications.cancelAllScheduledNotificationsAsync();
 
-    const bekleyenler = await bekleyenDogumlariGetir(db);
-    const saat = secenekler?.saat ?? VARSAYILAN_BILDIRIM_SAATI;
-    const dakika = secenekler?.dakika ?? VARSAYILAN_BILDIRIM_DAKIKASI;
-    const gunler = Array.from(
-      new Set([...(secenekler?.gunler ?? VARSAYILAN_BILDIRIM_GUNLERI), 0])
-    );
+    const [bekleyenler, ayarlar] = await Promise.all([
+      bekleyenDogumlariGetir(db),
+      bildirimAyarlariniGetir(db),
+    ]);
 
+    const gunler = Array.from(new Set([...ayarlar.gunler, 0]));
     const simdiMs = Date.now();
     let planlananSayi = 0;
 
@@ -112,17 +134,14 @@ export async function bildirimleriYenile(
       const etiket = `${dogum.kupeNo}${dogum.isim ? ` (${dogum.isim})` : ''}`;
       const tarihMetni = isoToGosterim(dogum.tahminiDogumTarihi);
 
+      // 1. Temel doğum yaklaşımı ve doğum günü hatırlatmaları
       for (const gun of gunler) {
-        const hedefTarih = bildirimZamaniOlustur(
+        const hedefTarih = yerelBildirimZamani(
           dogum.tahminiDogumTarihi,
-          gun,
-          saat,
-          dakika
+          -gun,
+          ayarlar.saat,
+          ayarlar.dakika
         );
-        if (!hedefTarih || hedefTarih.getTime() <= simdiMs) {
-          continue;
-        }
-
         const baslik =
           gun === 0 ? '🐄 Bugün doğum bekleniyor' : '🐄 Doğum yaklaşıyor';
         const metin =
@@ -130,22 +149,73 @@ export async function bildirimleriYenile(
             ? `${etiket} için bugün doğum bekleniyor (${tarihMetni}).`
             : `${etiket} için tahmini doğuma ${gun} gün kaldı (${tarihMetni}).`;
 
-        await Notifications.scheduleNotificationAsync({
-          content: {
-            title: baslik,
-            body: metin,
-            sound: true,
-            priority: Notifications.AndroidNotificationPriority.MAX,
-            data: { hayvanId: dogum.hayvanId },
-          },
-          trigger: {
-            type: Notifications.SchedulableTriggerInputTypes.DATE,
-            date: hedefTarih,
-            channelId: Platform.OS === 'android' ? DOGUM_KANAL_ID : undefined,
-          },
-        });
+        const eklendi = await tarihliBildirimPlanla(
+          hedefTarih,
+          simdiMs,
+          baslik,
+          metin,
+          dogum.hayvanId
+        );
+        if (eklendi) planlananSayi += 1;
+      }
 
-        planlananSayi += 1;
+      // 2. İsteğe bağlı ek hatırlatmalar (kızgınlık, gebelik muayenesi, kuruya çıkarma)
+      if (ayarlar.ekHatirlatmalar) {
+        if (dogum.sonuc === 'Bekliyor') {
+          const kizginlikZamani = yerelBildirimZamani(
+            dogum.tohumlamaTarihi,
+            21,
+            ayarlar.saat,
+            ayarlar.dakika
+          );
+          if (
+            await tarihliBildirimPlanla(
+              kizginlikZamani,
+              simdiMs,
+              '🐄 Kızgınlık tekrarı kontrolü',
+              `${etiket} tohumlanalı 21 gün oldu. Kızgınlık tekrarı kontrolü yapın.`,
+              dogum.hayvanId
+            )
+          ) {
+            planlananSayi += 1;
+          }
+
+          const muayeneZamani = yerelBildirimZamani(
+            dogum.tohumlamaTarihi,
+            40,
+            ayarlar.saat,
+            ayarlar.dakika
+          );
+          if (
+            await tarihliBildirimPlanla(
+              muayeneZamani,
+              simdiMs,
+              '🐄 Gebelik muayenesi zamanı',
+              `${etiket} tohumlanalı 40 gün oldu. Gebelik muayenesi zamanı geldi.`,
+              dogum.hayvanId
+            )
+          ) {
+            planlananSayi += 1;
+          }
+        }
+
+        const kuruyaCikarmaZamani = yerelBildirimZamani(
+          dogum.tahminiDogumTarihi,
+          -60,
+          ayarlar.saat,
+          ayarlar.dakika
+        );
+        if (
+          await tarihliBildirimPlanla(
+            kuruyaCikarmaZamani,
+            simdiMs,
+            '🐄 Kuruya çıkarma hatırlatması',
+            `${etiket} için tahmini doğuma 60 gün kaldı (${tarihMetni}). Kuruya çıkarma zamanı.`,
+            dogum.hayvanId
+          )
+        ) {
+          planlananSayi += 1;
+        }
       }
     }
 
