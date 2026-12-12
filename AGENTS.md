@@ -1,41 +1,47 @@
-This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
+# Çiftlik Takip: Ajan Talimatları
 
-## Expo has changed — do not trust your training data
+Bu dosyayı önce oku. Ayrıntılar `docs/` klasöründeki dosyalarda. Projeyi **sıfırdan** kuracaksın.
 
-Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:
+## Proje nedir?
 
-1. Read the major version of the `expo` package in `package.json`.
-2. Fetch the matching versioned docs: `https://docs.expo.dev/versions/v<major>.0.0/`
-3. For anything else, fetch https://docs.expo.dev/llms.txt — an index of all Expo docs with corrections to common LLM misconceptions. Follow its links to the specific page you need; never answer from memory.
+Çiftçi bir babanın büyükbaş hayvanlarını takip etmesi için Android uygulaması:
 
-## Commands
+- Hayvanlar **kulak küpe numarasıyla** (TR + rakamlar, örneğin TR123456) kaydedilir.
+- Her hayvanın annesi, buzağıları, tohumlama kayıtları tutulur.
+- Doğumu yaklaşan inekler **ana sayfada** görünür ve **bildirim** gelir.
+- Veriler telefonda durur. İnternet, hesap ve sunucu yoktur.
 
-Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).
+## Kullanıcı hakkında
 
-```bash
-npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
-npx expo start              # start the dev server
-npx expo lint               # lint
-npx tsc --noEmit            # typecheck
-npx expo-doctor             # diagnose dependency and config issues
-npx expo install --fix      # fix incompatible package versions
-```
+- Kullanıcı öğrenci, amacı **çalışan bir uygulama** elde etmek. Kodu satır satır açıklama, kısa tut.
+- Kodu **Türkçe** yorumla (kısa), değişken ve fonksiyon adlarını Türkçe ve sade seç (`hayvanlar`, `kaydet`, `dogumTarihi`).
+- Her adımın sonunda 2-3 cümleyle ne yaptığını ve **telefonda nasıl deneyeceğini** yaz. Başka açıklama yapma, kullanıcı sorarsa açıkla.
+- Karmaşık ama gizli kısayollar yerine okunabilir kod yaz, kullanıcı seneye bu kodu okuyacak.
 
-Run lint and typecheck before declaring any task done.
+## Teknoloji (değiştirme)
 
-## Navigation & Routing
+- Expo + React Native + **TypeScript**, `expo-router` (dosya tabanlı sayfalar)
+- Kaynak kod `src/` altında: `src/app` (sayfalar), `src/components`, `src/lib`
+- Veritabanı: `expo-sqlite` (`SQLiteProvider`)
+- Bildirim: `expo-notifications` (yalnızca **yerel** bildirim)
+- Hedef platform: **Android** (iPhone gerekmiyor)
+- Proje adı ve klasör: `ciftlik_takip`, uygulamada görünen ad: `Çiftlik Takip`, Android paket adı: `com.safakbalci.ciftliktakip`. Eski bir `soy-takip` projesi var, **onunla karıştırma**: yeni bir Expo/EAS projesi oluştur, eski paket adını kullanma.
+- Expo SDK sürümünü kurulum anında resmi belgeden (docs.expo.dev) kontrol et ve güncel olanı kullan.
 
-- Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.
-- Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
-- Docs: https://docs.expo.dev/router/introduction.md
+## Çalışma kuralları
 
-## Building with EAS
+1. Adımları `docs/04-adim-plani.md` sırasıyla yap. Adımlar arasında **durma**, ama şu noktalarda dur ve kullanıcıdan telefonda denemesini iste: Adım 3 sonu, Adım 5 (bildirim derlemesi), Adım 8 (yayın). Dur dediğim yerlerde kullanıcının yapması gereken şeyi (komut, kurulum) net yaz.
+2. Her adım sonunda anlamlı bir `git commit` mesajı öner. Kullanıcı istemeden `git push` yapma.
+3. **Gizli anahtar, parola, token koda yazılmaz.** Bu uygulamanın hiçbir API anahtarına ihtiyacı yok. `.gitignore` içinde `.env` ve `.env.*` (`!.env.example` hariç) bulunsun.
+4. **`eas build` komutunu kullanıcıya sormadan çalıştırma.** Ücretsiz plan aylık derleme hakkı sınırlı ve sıra uzun. Sadece komutu ve ne işe yaradığını anlat.
+5. `npm install`, `npx expo install` dışındaki terminal komutlarını çalıştırmadan önce ne yapacağını söyle.
+6. Veritabanı şemasını değiştirirsen mevcut kayıtları **bozmayan** bir geçiş yaz (`PRAGMA user_version` ile sürüm takibi).
+7. Kullanıcı verisini asla sessizce silme. Silme işlemleri onay ister.
+8. Ekranlarda **büyük dokunma alanları** ve yüksek kontrast kullan. Uygulamayı kullanacak kişi çiftçi, ahırda, kirli elle kullanabilir.
+9. Tüm arayüz metinleri **Türkçe**.
+10. Emin olmadığın bir Expo/React Native API'si için tahmin yürütme, resmi belgeye bak.
 
-Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
-Docs: https://docs.expo.dev/eas/index.md
+## Test
 
-## Rules
-
-- If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
-- Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
-- Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+- Kullanıcı kodu telefonda dener. Bildirimler **Expo Go'da güvenilir çalışmıyor** (Android'de SDK 57'de `expo-notifications` içe aktarılınca çökme, SDK 58'de kanal hataları bildirildi). Bildirim adımında development veya preview build gerekir.
+- Tarih hesapları (`src/lib/tarih.ts`) saf fonksiyonlardır. Mümkünse kısa birim testleri yaz ve sonucu kullanıcıya göster (örnek: `10.03.2026` + 280 gün = `15.12.2026`).
